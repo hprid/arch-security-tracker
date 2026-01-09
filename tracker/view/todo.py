@@ -8,6 +8,7 @@ from pyalpm import vercmp
 from sqlalchemy import and_
 from sqlalchemy import func
 from sqlalchemy import or_
+from sqlalchemy import select
 
 from tracker import db
 from tracker import tracker
@@ -31,33 +32,38 @@ from tracker.util import json_response
 
 
 def get_todo_data():
-    incomplete_advisories = (db.session.query(Advisory, CVEGroupPackage, CVEGroup)
-                             .join(CVEGroupPackage, Advisory.group_package)
-                             .join(CVEGroup, CVEGroupPackage.group)
-                             .filter(and_(
-                                 Advisory.publication == Publication.published,
-                                 or_(Advisory.content == '', Advisory.content.is_(None),
-                                     Advisory.reference == '', Advisory.reference.is_(None))))
-                             .group_by(CVEGroupPackage.id)
-                             .order_by(Advisory.created.desc())).all()
+    incomplete_advisories = db.session.execute(
+        select(Advisory, CVEGroupPackage, CVEGroup)
+        .join(CVEGroupPackage, Advisory.group_package)
+        .join(CVEGroup, CVEGroupPackage.group)
+        .where(and_(
+            Advisory.publication == Publication.published,
+            or_(Advisory.content == '', Advisory.content.is_(None),
+                Advisory.reference == '', Advisory.reference.is_(None))))
+        .group_by(CVEGroupPackage.id)
+        .order_by(Advisory.created.desc())
+    ).all()
 
-    scheduled_advisories = (db.session.query(Advisory, CVEGroupPackage, CVEGroup)
-                            .join(CVEGroupPackage, Advisory.group_package)
-                            .join(CVEGroup, CVEGroupPackage.group)
-                            .filter(Advisory.publication == Publication.scheduled)
-                            .group_by(CVEGroupPackage.id)
-                            .order_by(Advisory.created.desc())).all()
+    scheduled_advisories = db.session.execute(
+        select(Advisory, CVEGroupPackage, CVEGroup)
+        .join(CVEGroupPackage, Advisory.group_package)
+        .join(CVEGroup, CVEGroupPackage.group)
+        .where(Advisory.publication == Publication.scheduled)
+        .group_by(CVEGroupPackage.id)
+        .order_by(Advisory.created.desc())
+    ).all()
 
-    unhandled_advisories = (db.session.query(CVEGroup, Package)
-                            .join(CVEGroupPackage, CVEGroup.packages)
-                            .join(Package, Package.name == CVEGroupPackage.pkgname)
-                            .outerjoin(Advisory)
-                            .filter(CVEGroup.advisory_qualified)
-                            .filter(CVEGroup.status == Status.fixed)
-                            .group_by(CVEGroup.id)
-                            .group_by(CVEGroupPackage.id)
-                            .having(func.count(Advisory.id) == 0)
-                            .order_by(CVEGroup.id)).all()
+    unhandled_advisories = db.session.execute(
+        select(CVEGroup, Package)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .join(Package, Package.name == CVEGroupPackage.pkgname)
+        .outerjoin(Advisory)
+        .where(CVEGroup.advisory_qualified)
+        .where(CVEGroup.status == Status.fixed)
+        .group_by(CVEGroup.id, CVEGroupPackage.id)
+        .having(func.count(Advisory.id) == 0)
+        .order_by(CVEGroup.id)
+    ).all()
     unhandled_advisories_data = defaultdict(list)
     for group, package in unhandled_advisories:
         unhandled_advisories_data[group].append(package)
@@ -65,22 +71,25 @@ def get_todo_data():
     unhandled_advisories = sorted(unhandled_advisories, key=lambda item: item[0].id)
     unhandled_advisories = sorted(unhandled_advisories, key=lambda item: item[0].severity)
 
-    unknown_issues = (db.session.query(CVE)
-                      .filter(or_(CVE.remote == Remote.unknown,
-                                  CVE.severity == Severity.unknown,
-                                  CVE.description.is_(None),
-                                  CVE.description == '',
-                                  CVE.issue_type.is_(None),
-                                  CVE.issue_type == 'unknown'))
-                      .order_by(CVE.id.desc())).all()
+    unknown_issues = db.session.scalars(
+        select(CVE)
+        .where(or_(CVE.remote == Remote.unknown,
+                   CVE.severity == Severity.unknown,
+                   CVE.description.is_(None),
+                   CVE.description == '',
+                   CVE.issue_type.is_(None),
+                   CVE.issue_type == 'unknown'))
+        .order_by(CVE.id.desc())
+    ).all()
 
-    unknown_groups = CVEGroup.query.filter(CVEGroup.status == Status.unknown).all()
-    unknown_groups = (db.session.query(CVEGroup, Package)
-                        .join(CVEGroupPackage, CVEGroup.packages)
-                        .join(Package, Package.name == CVEGroupPackage.pkgname)
-                        .filter(CVEGroup.status == Status.unknown)
-                        .group_by(CVEGroupPackage.id)
-                        .order_by(CVEGroup.created.desc())).all()
+    unknown_groups = db.session.execute(
+        select(CVEGroup, Package)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .join(Package, Package.name == CVEGroupPackage.pkgname)
+        .where(CVEGroup.status == Status.unknown)
+        .group_by(CVEGroupPackage.id)
+        .order_by(CVEGroup.created.desc())
+    ).all()
 
     unknown_groups_data = defaultdict(list)
     for group, package in unknown_groups:
@@ -90,13 +99,15 @@ def get_todo_data():
         unknown_groups.append((group, packages))
     unknown_groups = sorted(unknown_groups, key=lambda item: item[0].id)
 
-    vulnerable_groups = (db.session.query(CVEGroup, Package)
-                         .join(CVEGroupPackage, CVEGroup.packages)
-                         .join(Package, Package.name == CVEGroupPackage.pkgname)
-                         .filter(CVEGroup.status == Status.vulnerable)
-                         .filter(or_(CVEGroup.fixed.is_(None), CVEGroup.fixed == ''))
-                         .group_by(CVEGroup.id).group_by(Package.name, Package.version)
-                         .order_by(CVEGroup.created.desc())).all()
+    vulnerable_groups = db.session.execute(
+        select(CVEGroup, Package)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .join(Package, Package.name == CVEGroupPackage.pkgname)
+        .where(CVEGroup.status == Status.vulnerable)
+        .where(or_(CVEGroup.fixed.is_(None), CVEGroup.fixed == ''))
+        .group_by(CVEGroup.id, Package.name, Package.version)
+        .order_by(CVEGroup.created.desc())
+    ).all()
 
     vulnerable_group_data = defaultdict(list)
     for group, package in vulnerable_groups:
@@ -113,11 +124,13 @@ def get_todo_data():
     bumped_groups = sorted(bumped_groups, key=lambda item: item[0].id, reverse=True)
     bumped_groups = sorted(bumped_groups, key=lambda item: item[0].severity)
 
-    orphan_issues = (db.session.query(CVE)
-                       .outerjoin(CVEGroupEntry)
-                       .group_by(CVE.id)
-                       .having(func.count(CVEGroupEntry.id) == 0)
-                       .order_by(CVE.id)).all()
+    orphan_issues = db.session.scalars(
+        select(CVE)
+        .outerjoin(CVEGroupEntry)
+        .group_by(CVE.id)
+        .having(func.count(CVEGroupEntry.id) == 0)
+        .order_by(CVE.id)
+    ).all()
 
     return {
         'scheduled_advisories': scheduled_advisories,

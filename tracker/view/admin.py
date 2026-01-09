@@ -3,6 +3,8 @@ from flask import redirect
 from flask import render_template
 from flask_login import current_user
 from flask_login import login_required
+from sqlalchemy import func
+from sqlalchemy import select
 
 from config import SSO_ENABLED
 from config import TRACKER_PASSWORD_LENGTH_MAX
@@ -28,7 +30,7 @@ from tracker.view.error import not_found
 @tracker.route('/user', methods=['GET', 'POST'])
 @login_required
 def list_user():
-    users = User.query.order_by(User.name).all()
+    users = db.session.scalars(select(User).order_by(User.name)).all()
     users = sorted(users, key=lambda u: u.name)
 
     if not current_user.role.is_administrator:
@@ -86,7 +88,7 @@ def edit_user(username):
     if not current_user.role.is_administrator and not own_user:
         forbidden()
 
-    user = User.query.filter_by(name=username).first()
+    user = db.session.scalar(select(User).filter_by(name=username))
     if not user:
         return not_found()
 
@@ -105,7 +107,9 @@ def edit_user(username):
                                password_length={'min': TRACKER_PASSWORD_LENGTH_MIN,
                                                 'max': TRACKER_PASSWORD_LENGTH_MAX})
 
-    active_admins = User.query.filter_by(active=True, role=UserRole.administrator).count()
+    active_admins = db.session.scalar(
+        select(func.count(User.id))
+        .where(User.active == True, User.role == UserRole.administrator))
     if user.id == current_user.id and 1 == active_admins and not form.active.data:
         return forbidden()
 
@@ -132,7 +136,9 @@ def edit_user(username):
 @only_without_sso
 @administrator_required
 def delete_user(username):
-    user = User.query.filter_by(name=username).first()
+    user = db.session.scalars(
+        select(User).filter_by(name=username)
+    ).one_or_none()
     if not user:
         return not_found()
 
@@ -148,7 +154,9 @@ def delete_user(username):
     if not form.confirm.data:
         return redirect('/user')
 
-    active_admins = User.query.filter_by(active=True, role=UserRole.administrator).count()
+    active_admins = db.session.scalar(
+        select(func.count(User.id))
+        .where(User.active == True, User.role == UserRole.administrator))
     if user.id == current_user.id and 1 >= active_admins:
         return forbidden()
 

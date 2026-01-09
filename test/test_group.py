@@ -44,7 +44,7 @@ def set_and_assert_group_data(db, client, route, pkgnames=['foo'], issues=['CVE-
     resp = client.post(route, follow_redirects=True, data=data)
     assert 200 == resp.status_code
 
-    group = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    group = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert DEFAULT_GROUP_ID == group.id
     assert affected == group.affected
     assert fixed == group.fixed
@@ -72,7 +72,7 @@ def test_reporter_can_add(db, client):
                        data=default_group_dict(dict(pkgnames='foo')))
     assert 200 == resp.status_code
 
-    group = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    group = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert DEFAULT_GROUP_ID == group.id
 
 
@@ -93,7 +93,7 @@ def test_add_implicit_issue_creation(db, client):
                        data=default_group_dict(dict(pkgnames='foo', cve=issue_id)))
     assert 200 == resp.status_code
 
-    cve = CVE.query.get(issue_id)
+    cve = db.session.get(CVE, issue_id)
     assert issue_id == cve.id
 
 
@@ -272,7 +272,7 @@ def test_reporter_can_delete(db, client):
     resp = client.post(url_for('tracker.delete_group', avg=DEFAULT_GROUP_NAME), follow_redirects=True,
                        data=dict(confirm=True))
     assert 200 == resp.status_code
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert avg is None
 
 
@@ -283,7 +283,7 @@ def test_abort_delete(db, client):
     resp = client.post(url_for('tracker.delete_group', avg=DEFAULT_GROUP_NAME), follow_redirects=True,
                        data=dict(abort=True))
     assert 200 == resp.status_code
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert DEFAULT_GROUP_ID == avg.id
 
 
@@ -359,21 +359,21 @@ def test_show_group_json_not_found(db, client):
 @create_package(name='foo', version='1.2.3-4')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_fixed(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.affected, 'foo', avg.fixed)
     assert status == Status.fixed
 
 @create_package(name='foo', version='1.2.3-3')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_vulnerable(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.affected, 'foo', avg.fixed)
     assert status == Status.vulnerable
 
 @create_package(name='foo', version='1.2.3-3', database='testing')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_vulnerable_testing(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.affected, 'foo', avg.fixed)
     assert status == Status.vulnerable
 
@@ -381,14 +381,14 @@ def test_affected_to_status_vulnerable_testing(db, client):
 @create_package(name='foo', version='1.2.3-4', database='testing')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_testing(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.affected, 'foo', avg.fixed)
     assert status == Status.testing
 
 @create_package(name='foo', version='1.2.3-4', database='testing')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_testing_only(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.affected, 'foo', avg.fixed)
     assert status == Status.testing
 
@@ -396,27 +396,27 @@ def test_affected_to_status_testing_only(db, client):
 @create_package(name='foo', version='1.2.3-4', database='extra-testing')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_extra_testing(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.affected, 'foo', avg.fixed)
     assert status == Status.testing
 
 @create_package(name='foo', version='1.2.3-3')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_unknown(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.unknown, 'foo', avg.fixed)
     assert status == Status.unknown
 
 @create_package(name='foo', version='1.2.3-3')
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_not_affected(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.not_affected, 'foo', avg.fixed)
     assert status == Status.not_affected
 
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', fixed='1.2.3-4')
 def test_affected_to_status_unknown_package(db, client):
-    avg = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    avg = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     status = affected_to_status(Affected.affected, 'foo', avg.fixed)
     assert status == Status.unknown
 
@@ -425,14 +425,14 @@ def test_affected_to_status_unknown_package(db, client):
 @create_group(id=DEFAULT_GROUP_ID, issues=[DEFAULT_ISSUE_ID], packages=['foopkg'])
 @logged_in
 def test_edit_group_non_relational_field_updates_changed_date(db, client):
-    group_changed_old = CVEGroup.query.get(DEFAULT_GROUP_ID).changed
+    group_changed_old = db.session.get(CVEGroup, DEFAULT_GROUP_ID).changed
 
     data = default_group_dict(dict(notes='regular field change'))
     resp = client.post(url_for('tracker.edit_group', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data=data)
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_GROUP_NAME}' in resp.data.decode()
 
-    group = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    group = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert group.changed > group_changed_old
 
 
@@ -440,14 +440,14 @@ def test_edit_group_non_relational_field_updates_changed_date(db, client):
 @create_group(id=DEFAULT_GROUP_ID, issues=[DEFAULT_ISSUE_ID], packages=['foopkg'])
 @logged_in
 def test_edit_group_relational_field_issues_updates_changed_date(db, client):
-    group_changed_old = CVEGroup.query.get(DEFAULT_GROUP_ID).changed
+    group_changed_old = db.session.get(CVEGroup, DEFAULT_GROUP_ID).changed
 
     data = default_group_dict(dict(cve=' '.join(['CVE-1234-1111', 'CVE-1234-2222'])))
     resp = client.post(url_for('tracker.edit_group', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data=data)
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_GROUP_NAME}' in resp.data.decode()
 
-    group = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    group = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert group.changed > group_changed_old
 
 
@@ -456,14 +456,14 @@ def test_edit_group_relational_field_issues_updates_changed_date(db, client):
 @create_group(id=DEFAULT_GROUP_ID, issues=[DEFAULT_ISSUE_ID], packages=['foopkg'])
 @logged_in
 def test_edit_group_relational_field_packages_updates_changed_date(db, client):
-    group_changed_old = CVEGroup.query.get(DEFAULT_GROUP_ID).changed
+    group_changed_old = db.session.get(CVEGroup, DEFAULT_GROUP_ID).changed
 
     data = default_group_dict(dict(pkgnames=' '.join(['foopkg', 'foopkg2'])))
     resp = client.post(url_for('tracker.edit_group', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data=data)
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_GROUP_NAME}' in resp.data.decode()
 
-    group = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    group = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert group.changed > group_changed_old
 
 
@@ -471,7 +471,7 @@ def test_edit_group_relational_field_packages_updates_changed_date(db, client):
 @create_group(id=DEFAULT_GROUP_ID, issues=[DEFAULT_ISSUE_ID], packages=['foopkg'])
 @logged_in
 def test_edit_group_does_nothing_when_data_is_same(db, client):
-    group_old = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    group_old = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     group_changed_old = group_old.changed
 
     data = default_group_dict(dict(status=Affected.affected.name))
@@ -479,5 +479,5 @@ def test_edit_group_does_nothing_when_data_is_same(db, client):
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_GROUP_NAME}' not in resp.data.decode()
 
-    group = CVEGroup.query.get(DEFAULT_GROUP_ID)
+    group = db.session.get(CVEGroup, DEFAULT_GROUP_ID)
     assert group.changed == group_changed_old

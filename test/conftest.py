@@ -6,6 +6,8 @@ from urllib.parse import urlparse
 import pytest
 from flask import url_for
 from flask_login import current_user
+from sqlalchemy import func
+from sqlalchemy import select
 
 from tracker import advisory
 from tracker import create_app
@@ -63,22 +65,13 @@ def db(app, request):
 @pytest.fixture(autouse=True, scope='function')
 def run_scoped(app, db, client, request):
     with app.app_context():
-        connection = db.engine.connect()
-        transaction = connection.begin()
-
-        options = dict(bind=connection, binds={})
-        session = db.create_scoped_session(options=options)
-
-        db.session = session
         db.create_all()
 
         with client:
             yield
 
+        db.session.rollback()
         db.drop_all()
-        transaction.rollback()
-        connection.close()
-        session.remove()
 
 
 @pytest.fixture(scope='function')
@@ -339,7 +332,11 @@ def create_advisory(func=None, id=DEFAULT_ADVISORY_ID, group_package_id=DEFAULT_
     def decorator(func):
         @wraps(func)
         def wrapper(db, *args, **kwargs):
-            group_package = CVEGroupPackage.query.filter_by(id=group_package_id).first()
+            group_package = db.session.scalars(
+                select(CVEGroupPackage)
+                .where(CVEGroupPackage.id == group_package_id)
+                .limit(1)
+            ).first()
             issues = group_package.group.issues
             issue_types = list(set([issue.cve.issue_type for issue in issues]))
             issue_type = issue_types[0] if len(issue_types) == 1 else 'multiple issues'
@@ -366,9 +363,9 @@ def create_advisory(func=None, id=DEFAULT_ADVISORY_ID, group_package_id=DEFAULT_
     return decorator(func)
 
 
-def get_advisory(advisory_id=DEFAULT_ADVISORY_ID):
-    return Advisory.query.get(advisory_id)
+def get_advisory(db, advisory_id=DEFAULT_ADVISORY_ID):
+    return db.session.get(Advisory, advisory_id)
 
 
-def advisory_count():
-    return len(Advisory.query.all())
+def advisory_count(db):
+    return db.session.scalar(select(func.count()).select_from(Advisory))

@@ -4,6 +4,7 @@ from collections import defaultdict
 from flask import render_template
 from sqlalchemy import and_
 from sqlalchemy import func
+from sqlalchemy import select
 
 from tracker import db
 from tracker import tracker
@@ -19,21 +20,23 @@ from tracker.util import json_response
 
 
 def get_index_data(only_vulnerable=False, only_in_repo=True):
-    select = (db.session.query(CVEGroup, CVE, func.group_concat(CVEGroupPackage.pkgname, ' '),
-                               func.group_concat(Advisory.id, ' '))
-                        .join(CVEGroupEntry, CVEGroup.issues)
-                        .join(CVE, CVEGroupEntry.cve)
-                        .join(CVEGroupPackage, CVEGroup.packages)
-                        .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id,
-                                                  Advisory.publication == Publication.published)))
+    stmt = (select(CVEGroup, CVE,
+                   func.group_concat(CVEGroupPackage.pkgname, ' '),
+                   func.group_concat(Advisory.id, ' '))
+            .join(CVEGroupEntry, CVEGroup.issues)
+            .join(CVE, CVEGroupEntry.cve)
+            .join(CVEGroupPackage, CVEGroup.packages)
+            .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id,
+                                  Advisory.publication == Publication.published)))
     if only_vulnerable:
-        select = select.filter(CVEGroup.status.in_([Status.unknown, Status.vulnerable, Status.testing]))
+        stmt = stmt.where(CVEGroup.status.in_([Status.unknown, Status.vulnerable, Status.testing]))
     if only_in_repo:
-        select = select.join(Package, Package.name == CVEGroupPackage.pkgname)
+        stmt = stmt.join(Package, Package.name == CVEGroupPackage.pkgname)
 
-    entries = (select.group_by(CVEGroup.id).group_by(CVE.id)
-                     .order_by(CVEGroup.status.desc())
-                     .order_by(CVEGroup.changed.desc())).all()
+    entries = db.session.execute(
+        stmt.group_by(CVEGroup.id, CVE.id)
+           .order_by(CVEGroup.status.desc(), CVEGroup.changed.desc())
+    ).all()
 
     groups = defaultdict(defaultdict)
     for group, cve, pkgs, advisories in entries:

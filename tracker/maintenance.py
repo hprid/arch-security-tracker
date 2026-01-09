@@ -1,7 +1,9 @@
 from collections import defaultdict
 from datetime import datetime
 
+from sqlalchemy import delete
 from sqlalchemy import func
+from sqlalchemy import select
 
 from tracker import db
 from tracker.model import CVE
@@ -18,10 +20,12 @@ from tracker.pacman import search
 
 def update_group_status():
     updated = []
-    groups = (db.session.query(CVEGroup, func.group_concat(CVEGroupPackage.pkgname, ' '))
-                .join(CVEGroupPackage)
-                .filter(CVEGroup.status.in_([Status.vulnerable, Status.testing]))
-                .group_by(CVEGroupPackage.group_id)).all()
+    groups = db.session.execute(
+        select(CVEGroup, func.group_concat(CVEGroupPackage.pkgname, ' '))
+        .join(CVEGroupPackage)
+        .where(CVEGroup.status.in_([Status.vulnerable, Status.testing]))
+        .group_by(CVEGroupPackage.group_id)
+    ).all()
     for group, pkgnames in groups:
         pkgnames = pkgnames.split(' ')
         new_status = affected_to_status(status_to_affected(group.status), pkgnames[0], group.fixed)
@@ -34,9 +38,11 @@ def update_group_status():
 
 def recalc_group_status():
     updated = []
-    groups = (db.session.query(CVEGroup, func.group_concat(CVEGroupPackage.pkgname, ' '))
-                .join(CVEGroupPackage)
-                .group_by(CVEGroupPackage.group_id)).all()
+    groups = db.session.execute(
+        select(CVEGroup, func.group_concat(CVEGroupPackage.pkgname, ' '))
+        .join(CVEGroupPackage)
+        .group_by(CVEGroupPackage.group_id)
+    ).all()
     for group, pkgnames in groups:
         pkgnames = pkgnames.split(' ')
         new_status = affected_to_status(status_to_affected(group.status), pkgnames[0], group.fixed)
@@ -49,9 +55,11 @@ def recalc_group_status():
 
 def recalc_group_severity():
     updated = []
-    entries = (db.session.query(CVEGroup, CVEGroupEntry, CVE)
-               .join(CVEGroupEntry).join(CVE)
-               .group_by(CVEGroupEntry.group_id).group_by(CVE.id)).all()
+    entries = db.session.execute(
+        select(CVEGroup, CVEGroupEntry, CVE)
+        .join(CVEGroupEntry).join(CVE)
+        .group_by(CVEGroupEntry.group_id, CVE.id)
+    ).all()
     issues = defaultdict(set)
     for group, entry, issue in entries:
         issues[group].add(issue)
@@ -89,7 +97,7 @@ def update_package_cache():
             'sha256sum': package.sha256sum,
             'builddate': package.builddate
         })
-    Package.query.delete()
+    db.session.execute(delete(Package))
     db.session.bulk_insert_mappings(Package, new_packages)
     db.session.commit()
     print('done')

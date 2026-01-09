@@ -10,6 +10,8 @@ from datetime import datetime
 from alembic import op
 from sqlalchemy import Column
 from sqlalchemy import DateTime
+from sqlalchemy import select
+from sqlalchemy import update
 from sqlalchemy_continuum import version_class
 from sqlalchemy_continuum import versioning_manager
 from sqlalchemy_continuum.operation import Operation
@@ -46,7 +48,7 @@ def upgrade():
                          nullable=True,
                          index=True))
 
-    for cve in CVE.query.all():
+    for cve in db.session.scalars(select(CVE)):
         cve.created = datetime.utcnow()
         cve.changed = cve.created
 
@@ -61,7 +63,7 @@ def upgrade():
                          nullable=True,
                          index=True))
 
-    for group in CVEGroup.query.all():
+    for group in db.session.scalars(select(CVEGroup)):
         group.changed = group.created
 
     db.session.commit()
@@ -71,9 +73,9 @@ def upgrade():
     uow = versioning_manager.unit_of_work(db.session)
     uow.create_transaction(db.session)
 
-    for group in VersionClassGroup.query.all():
-        for package in CVEGroupPackage.query.filter(
-                CVEGroupPackage.group_id == group.id).all():
+    for group in db.session.scalars(select(VersionClassGroup)):
+        for package in db.session.scalars(select(CVEGroupPackage).where(
+                CVEGroupPackage.group_id == group.id)):
             package_version = uow.get_or_create_version_object(package)
             package_version.group_id = group.id
             package_version.pkgname = package.pkgname
@@ -84,8 +86,8 @@ def upgrade():
             package_version.pkgname_mod = 1
             uow.process_operation(Operation(package, Operation.INSERT))
 
-        for cve in CVEGroupEntry.query.filter(
-                CVEGroupEntry.group_id == group.id).all():
+        for cve in db.session.scalars(select(CVEGroupEntry).where(
+                CVEGroupEntry.group_id == group.id)):
             cve_version = uow.get_or_create_version_object(cve)
             cve_version.group_id = group.id
             cve_version.cve_id = cve.cve_id
@@ -111,7 +113,7 @@ def upgrade():
                          nullable=True,
                          index=True))
 
-    for advisory in Advisory.query.all():
+    for advisory in db.session.scalars(select(Advisory)):
         advisory.changed = group.created
 
     db.session.commit()
@@ -122,7 +124,7 @@ def upgrade():
 
     # set all fields to modified for initial insert
     VersionClassCVE = version_class(CVE)
-    VersionClassCVE.query.update({
+    db.session.execute(update(VersionClassCVE).values({
         VersionClassCVE.operation_type: Operation.INSERT,
         VersionClassCVE.issue_type_mod: 1,
         VersionClassCVE.description_mod: 1,
@@ -130,9 +132,9 @@ def upgrade():
         VersionClassCVE.remote_mod: 1,
         VersionClassCVE.reference_mod: 1,
         VersionClassCVE.notes_mod: 1
-    })
+    }))
     VersionClassGroup = version_class(CVEGroup)
-    VersionClassGroup.query.update({
+    db.session.execute(update(VersionClassGroup).values({
         VersionClassGroup.operation_type: Operation.INSERT,
         VersionClassGroup.status_mod: 1,
         VersionClassGroup.severity_mod: 1,
@@ -144,9 +146,9 @@ def upgrade():
         VersionClassGroup.created_mod: 1,
         VersionClassGroup.changed_mod: 1,
         VersionClassGroup.advisory_qualified_mod: 1
-    })
+    }))
     VersionClassAdvisory = version_class(Advisory)
-    VersionClassAdvisory.query.update({
+    db.session.execute(update(VersionClassAdvisory).values({
         VersionClassAdvisory.operation_type: Operation.INSERT,
         VersionClassAdvisory.group_package_id_mod: 1,
         VersionClassAdvisory.advisory_type_mod: 1,
@@ -157,7 +159,7 @@ def upgrade():
         VersionClassAdvisory.created_mod: 1,
         VersionClassAdvisory.changed_mod: 1,
         VersionClassAdvisory.reference_mod: 1
-    })
+    }))
     db.session.commit()
 
 

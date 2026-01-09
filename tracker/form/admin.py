@@ -1,4 +1,5 @@
 from sqlalchemy import or_
+from sqlalchemy import select
 from wtforms import BooleanField
 from wtforms import EmailField
 from wtforms import PasswordField
@@ -13,6 +14,7 @@ from wtforms.validators import Regexp
 
 from config import TRACKER_PASSWORD_LENGTH_MAX
 from config import TRACKER_PASSWORD_LENGTH_MIN
+from tracker import db
 from tracker.model.enum import UserRole
 from tracker.model.user import User
 from tracker.model.user import username_regex
@@ -48,8 +50,10 @@ class UserForm(BaseForm):
         if self.edit:
             return True
 
-        user = User.query.filter(or_(User.name == self.username.data,
-                                     User.email == self.email.data)).first()
+        user = db.session.scalars(
+            select(User).where(or_(User.name == self.username.data,
+                                   User.email == self.email.data))
+        ).one_or_none()
         if not user:
             return True
         if user.name == self.username.data:

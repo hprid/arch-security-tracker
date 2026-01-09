@@ -3,6 +3,7 @@ from collections import defaultdict
 from flask import flash
 from flask import redirect
 from flask import render_template
+from sqlalchemy import select
 
 from tracker import db
 from tracker import tracker
@@ -29,13 +30,14 @@ from tracker.view.error import not_found
 @reporter_required
 def delete_group(avg):
     avg_id = avg.replace('AVG-', '')
-    entries = (db.session.query(CVEGroup, CVE, CVEGroupPackage, Advisory)
-               .filter(CVEGroup.id == avg_id)
-               .join(CVEGroupEntry, CVEGroup.issues)
-               .join(CVE, CVEGroupEntry.cve)
-               .join(CVEGroupPackage, CVEGroup.packages)
-               .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
-               ).all()
+    entries = db.session.execute(
+        select(CVEGroup, CVE, CVEGroupPackage, Advisory)
+        .where(CVEGroup.id == avg_id)
+        .join(CVEGroupEntry, CVEGroup.issues)
+        .join(CVE, CVEGroupEntry.cve)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
+    ).all()
     if not entries:
         return not_found()
 
@@ -80,13 +82,15 @@ def delete_group(avg):
 @tracker.route('/<regex("{}"):issue>/delete'.format(cve_id_regex[1:-1]), methods=['GET', 'POST'])
 @reporter_required
 def delete_issue(issue):
-    entries = (db.session.query(CVE, CVEGroup, CVEGroupPackage, Advisory)
-               .filter(CVE.id == issue)
-               .outerjoin(CVEGroupEntry, CVEGroupEntry.cve_id == CVE.id)
-               .outerjoin(CVEGroup, CVEGroupEntry.group)
-               .outerjoin(CVEGroupPackage, CVEGroup.packages)
-               .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
-               .order_by(CVEGroup.created.desc()).order_by(CVEGroupPackage.pkgname)).all()
+    entries = db.session.execute(
+        select(CVE, CVEGroup, CVEGroupPackage, Advisory)
+        .where(CVE.id == issue)
+        .outerjoin(CVEGroupEntry, CVEGroupEntry.cve_id == CVE.id)
+        .outerjoin(CVEGroup, CVEGroupEntry.group)
+        .outerjoin(CVEGroupPackage, CVEGroup.packages)
+        .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
+        .order_by(CVEGroup.created.desc(), CVEGroupPackage.pkgname)
+    ).all()
     if not entries:
         return not_found()
 
@@ -106,13 +110,13 @@ def delete_issue(issue):
 
     group_ids = [group.id for group in groups]
 
-    group_entries = (db.session.query(CVEGroup, CVE)
-                     .join(CVEGroupEntry, CVEGroup.issues)
-                     .join(CVE, CVEGroupEntry.cve)
-                     .order_by(CVE.id.desc()))
+    group_stmt = (select(CVEGroup, CVE)
+            .join(CVEGroupEntry, CVEGroup.issues)
+            .join(CVE, CVEGroupEntry.cve)
+            .order_by(CVE.id.desc()))
     if group_ids:
-        group_entries = group_entries.filter(CVEGroup.id.in_(group_ids))
-    group_entries = group_entries.all()
+        group_stmt = group_stmt.where(CVEGroup.id.in_(group_ids))
+    group_entries = db.session.execute(group_stmt).all()
 
     group_issues = defaultdict(set)
     for group, cve in group_entries:
@@ -153,10 +157,13 @@ def delete_issue(issue):
 @tracker.route('/<regex("{}"):advisory_id>/delete'.format(advisory_regex[1:-1]), methods=['GET', 'POST'])
 @security_team_required
 def delete_advisory(advisory_id):
-    advisory, pkg, group = (db.session.query(Advisory, CVEGroupPackage, CVEGroup)
-                            .filter(Advisory.id == advisory_id)
-                            .join(CVEGroupPackage, Advisory.group_package)
-                            .join(CVEGroup, CVEGroupPackage.group)).first()
+    result = db.session.execute(
+        select(Advisory, CVEGroupPackage, CVEGroup)
+        .where(Advisory.id == advisory_id)
+        .join(CVEGroupPackage, Advisory.group_package)
+        .join(CVEGroup, CVEGroupPackage.group)
+    ).one_or_none()
+    advisory, pkg, group = result if result else (None, None, None)
 
     if not advisory:
         return not_found()

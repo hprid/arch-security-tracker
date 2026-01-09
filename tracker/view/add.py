@@ -1,6 +1,7 @@
 from flask import flash
 from flask import redirect
 from flask import render_template
+from sqlalchemy import select
 
 from tracker import db
 from tracker import tracker
@@ -42,11 +43,13 @@ def add_cve():
 
     cve = db.get(CVE, id=form.cve.data)
     if cve is not None:
-        advisories = (db.session.query(Advisory)
-                      .join(CVEGroupEntry, CVEGroupEntry.cve_id == cve.id)
-                      .join(CVEGroup, CVEGroupEntry.group)
-                      .join(CVEGroupPackage, CVEGroup.packages)
-                      .filter(Advisory.group_package_id == CVEGroupPackage.id)).all()
+        advisories = db.session.scalars(
+            select(Advisory)
+            .join(CVEGroupEntry, CVEGroupEntry.cve_id == cve.id)
+            .join(CVEGroup, CVEGroupEntry.group)
+            .join(CVEGroupPackage, CVEGroup.packages)
+            .where(Advisory.group_package_id == CVEGroupPackage.id)
+        ).all()
         if not user_can_edit_issue(advisories):
              flash(ERROR_ISSUE_REFERENCED_BY_ADVISORY.format(cve.id), 'error')
              return forbidden()
@@ -160,21 +163,23 @@ def add_group():
     issue_ids = multiline_to_list(form.cve.data)
     issue_ids = set(filter(lambda s: s.startswith('CVE-'), issue_ids))
 
-    existing_issues = CVE.query.filter(CVE.id.in_(issue_ids)).all()
+    existing_issues = db.session.scalars(
+        select(CVE).where(CVE.id.in_(issue_ids))
+    ).all()
     existing_issue_ids = [issue.id for issue in existing_issues]
 
     pkgnames = multiline_to_list(form.pkgnames.data)
 
     # check if a package with a CVE clashes with an existing group
     if not form.force_creation.data:
-        same_group = (db.session.query(CVEGroup, CVE, CVEGroupPackage)
-                      .join(CVEGroupEntry, CVEGroup.issues)
-                      .join(CVE, CVEGroupEntry.cve)
-                      .join(CVEGroupPackage, CVEGroup.packages)
-                      .filter(CVEGroupPackage.pkgname.in_(pkgnames)))
+        same_group_stmt = (select(CVEGroup, CVE, CVEGroupPackage)
+                .join(CVEGroupEntry, CVEGroup.issues)
+                .join(CVE, CVEGroupEntry.cve)
+                .join(CVEGroupPackage, CVEGroup.packages)
+                .where(CVEGroupPackage.pkgname.in_(pkgnames)))
         if issue_ids:
-            same_group = same_group.filter(CVE.id.in_(issue_ids))
-        same_group = same_group.all()
+            same_group_stmt = same_group_stmt.where(CVE.id.in_(issue_ids))
+        same_group = db.session.execute(same_group_stmt).all()
         if same_group:
             for group, cve, package in same_group:
                 flash(ERROR_GROUP_WITH_ISSUE_EXISTS

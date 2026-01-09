@@ -6,6 +6,8 @@ from flask import render_template
 from flask_login import current_user
 from markupsafe import escape
 from sqlalchemy import and_
+from sqlalchemy import or_
+from sqlalchemy import select
 from sqlalchemy_continuum import version_class
 from sqlalchemy_continuum import versioning_manager
 
@@ -111,16 +113,18 @@ def get_bug_data(cves, pkgs, versions, group):
 
 
 def get_cve_data(cve):
-    cve_model = CVE.query.get(cve)
+    cve_model = db.session.get(CVE, cve)
     if not cve_model:
         return None
 
-    entries = (db.session.query(CVEGroupEntry, CVEGroup, CVEGroupPackage, Advisory)
-               .filter_by(cve=cve_model)
-               .join(CVEGroup, CVEGroupEntry.group)
-               .join(CVEGroupPackage, CVEGroup.packages)
-               .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
-               .order_by(CVEGroup.created.desc()).order_by(CVEGroupPackage.pkgname)).all()
+    entries = db.session.execute(
+        select(CVEGroupEntry, CVEGroup, CVEGroupPackage, Advisory)
+        .where(CVEGroupEntry.cve == cve_model)
+        .join(CVEGroup, CVEGroupEntry.group)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
+        .order_by(CVEGroup.created.desc(), CVEGroupPackage.pkgname)
+    ).all()
 
     group_packages = defaultdict(set)
     advisories = set()
@@ -215,13 +219,15 @@ def show_cve_log(cve):
 
 def get_group_data(avg):
     avg_id = int(avg.replace('AVG-', ''))
-    entries = (db.session.query(CVEGroup, CVE, CVEGroupPackage, Advisory, Package)
-               .filter(CVEGroup.id == avg_id)
-               .join(CVEGroupEntry, CVEGroup.issues)
-               .join(CVE, CVEGroupEntry.cve)
-               .join(CVEGroupPackage, CVEGroup.packages)
-               .outerjoin(Package, Package.name == CVEGroupPackage.pkgname)
-               .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)).all()
+    entries = db.session.execute(
+        select(CVEGroup, CVE, CVEGroupPackage, Advisory, Package)
+        .where(CVEGroup.id == avg_id)
+        .join(CVEGroupEntry, CVEGroup.issues)
+        .join(CVE, CVEGroupEntry.cve)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .outerjoin(Package, Package.name == CVEGroupPackage.pkgname)
+        .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
+    ).all()
     if not entries:
         return None
 
@@ -338,26 +344,28 @@ def show_group(avg):
 
 
 def get_package_data(pkgname):
-    entries = (db.session.query(Package, CVEGroup, CVE, Advisory)
-               .filter(Package.name == pkgname)
-               .outerjoin(CVEGroupPackage, CVEGroupPackage.pkgname == Package.name)
-               .outerjoin(CVEGroup, CVEGroupPackage.group)
-               .outerjoin(CVEGroupEntry, CVEGroup.issues)
-               .outerjoin(CVE, CVEGroupEntry.cve)
-               .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id,
-                                         Advisory.publication == Publication.published))
-               ).all()
+    entries = db.session.execute(
+        select(Package, CVEGroup, CVE, Advisory)
+        .where(Package.name == pkgname)
+        .outerjoin(CVEGroupPackage, CVEGroupPackage.pkgname == Package.name)
+        .outerjoin(CVEGroup, CVEGroupPackage.group)
+        .outerjoin(CVEGroupEntry, CVEGroup.issues)
+        .outerjoin(CVE, CVEGroupEntry.cve)
+        .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id,
+                                  Advisory.publication == Publication.published))
+    ).all()
 
     # fallback for dropped packages
     if not entries:
-        entries = (db.session.query(CVEGroupPackage, CVEGroup, CVE, Advisory)
-                   .filter(CVEGroupPackage.pkgname == pkgname)
-                   .join(CVEGroup, CVEGroupPackage.group)
-                   .join(CVEGroupEntry, CVEGroup.issues)
-                   .join(CVE, CVEGroupEntry.cve)
-                   .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id,
-                                             Advisory.publication == Publication.published))
-                   ).all()
+        entries = db.session.execute(
+            select(CVEGroupPackage, CVEGroup, CVE, Advisory)
+            .where(CVEGroupPackage.pkgname == pkgname)
+            .join(CVEGroup, CVEGroupPackage.group)
+            .join(CVEGroupEntry, CVEGroup.issues)
+            .join(CVE, CVEGroupEntry.cve)
+            .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id,
+                                      Advisory.publication == Publication.published))
+        ).all()
 
     if not entries:
         return None
@@ -515,14 +523,15 @@ def show_generated_advisory_raw(advisory_id):
 @tracker.route('/advisory/<regex("{}"):advisory_id>'.format(advisory_regex[1:]), methods=['GET'])
 @tracker.route('/<regex("{}"):advisory_id>'.format(advisory_regex[1:]), methods=['GET'])
 def show_advisory(advisory_id, raw=False):
-    entries = (db.session.query(Advisory, CVEGroup, CVEGroupPackage, CVE)
-               .filter(Advisory.id == advisory_id)
-               .join(CVEGroupPackage, Advisory.group_package)
-               .join(CVEGroup, CVEGroupPackage.group)
-               .join(CVEGroupEntry, CVEGroup.issues)
-               .join(CVE, CVEGroupEntry.cve)
-               .order_by(CVE.id)
-               ).all()
+    entries = db.session.execute(
+        select(Advisory, CVEGroup, CVEGroupPackage, CVE)
+        .where(Advisory.id == advisory_id)
+        .join(CVEGroupPackage, Advisory.group_package)
+        .join(CVEGroup, CVEGroupPackage.group)
+        .join(CVEGroupEntry, CVEGroup.issues)
+        .join(CVE, CVEGroupEntry.cve)
+        .order_by(CVE.id)
+    ).all()
     if not entries:
         return not_found()
 
@@ -554,9 +563,9 @@ def show_generated_advisory(advisory_id, raw=False):
 @tracker.route('/advisory/<regex("{}"):advisory_id>/log'.format(advisory_regex[1:-1]), methods=['GET'])
 @tracker.route('/<regex("{}"):advisory_id>/log'.format(advisory_regex[1:-1]), methods=['GET'])
 def show_advisory_log(advisory_id):
-    advisory = (db.session.query(Advisory)
-                .filter(Advisory.id == advisory_id)
-                ).first()
+    advisory = db.session.execute(
+        select(Advisory).where(Advisory.id == advisory_id)
+    ).scalar_one_or_none()
     if not advisory:
         return not_found()
 
@@ -575,15 +584,18 @@ def show_log(page=1):
     VersionClassGroup = version_class(CVEGroup)
     VersionClassAdvisory = version_class(Advisory)
 
-    pagination = (db.session.query(Transaction, VersionClassCVE, VersionClassGroup, VersionClassAdvisory)
-                  .outerjoin(VersionClassCVE, Transaction.id == VersionClassCVE.transaction_id)
-                  .outerjoin(VersionClassGroup, Transaction.id == VersionClassGroup.transaction_id)
-                  .outerjoin(VersionClassAdvisory, Transaction.id == VersionClassAdvisory.transaction_id)
-                  .order_by(Transaction.issued_at.desc())
-                  .filter((VersionClassCVE.transaction_id) |
-                          (VersionClassGroup.transaction_id) |
-                          (VersionClassAdvisory.transaction_id))
-                  ).paginate(page, TRACKER_LOG_ENTRIES_PER_PAGE, True)
+    log_stmt = (select(Transaction, VersionClassCVE, VersionClassGroup, VersionClassAdvisory)
+            .outerjoin(VersionClassCVE, Transaction.id == VersionClassCVE.transaction_id)
+            .outerjoin(VersionClassGroup, Transaction.id == VersionClassGroup.transaction_id)
+            .outerjoin(VersionClassAdvisory, Transaction.id == VersionClassAdvisory.transaction_id)
+            .order_by(Transaction.issued_at.desc())
+            .where(or_(VersionClassCVE.transaction_id,
+                       VersionClassGroup.transaction_id,
+                       VersionClassAdvisory.transaction_id)))
+    pagination = db.paginate(log_stmt,
+                             page=page,
+                             per_page=TRACKER_LOG_ENTRIES_PER_PAGE,
+                             error_out=True)
 
     return render_template('log/log.html',
                            title=f'Log',

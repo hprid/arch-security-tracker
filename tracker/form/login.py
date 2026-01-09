@@ -1,5 +1,6 @@
 from hmac import compare_digest
 
+from sqlalchemy import select
 from wtforms import PasswordField
 from wtforms import StringField
 from wtforms import SubmitField
@@ -8,6 +9,7 @@ from wtforms.validators import Length
 
 from config import TRACKER_PASSWORD_LENGTH_MAX
 from config import TRACKER_PASSWORD_LENGTH_MIN
+from tracker import db
 from tracker.model.user import User
 from tracker.user import hash_password
 from tracker.user import random_string
@@ -34,7 +36,9 @@ class LoginForm(BaseForm):
             self.password.errors.append(ERROR_INVALID_USERNAME_PASSWORD)
             return False
 
-        user = User.query.filter(User.name == self.username.data).first()
+        user = db.session.scalars(
+            select(User).where(User.name == self.username.data)
+        ).one_or_none()
         if not user:
             compare_digest(dummy_password, hash_password(self.password.data, 'the cake is a lie!'))
             return fail()

@@ -40,12 +40,12 @@ from .conftest import get_advisory
 from .conftest import logged_in
 
 
-def assert_advisory_data(advisory_id=DEFAULT_ADVISORY_ID, group_id=DEFAULT_GROUP_ID, advisory_type=issue_types[1],
+def assert_advisory_data(db, advisory_id=DEFAULT_ADVISORY_ID, group_id=DEFAULT_GROUP_ID, advisory_type=issue_types[1],
                          publication=Publication.scheduled, workaround=None, impact=None, reference=None):
-    advisory = Advisory.query.get(advisory_id)
+    advisory = db.session.get(Advisory, advisory_id)
     assert advisory is not None
     assert advisory_id == advisory.id
-    assert advisory.group_package.group == CVEGroup.query.get(group_id)
+    assert advisory.group_package.group == db.session.get(CVEGroup, group_id)
     assert advisory_type == advisory.advisory_type
     assert publication == advisory.publication
     assert workaround == advisory.workaround
@@ -59,8 +59,8 @@ def assert_advisory_data(advisory_id=DEFAULT_ADVISORY_ID, group_id=DEFAULT_GROUP
 def test_schedule_advisory(db, client):
     resp = client.post(url_for('tracker.schedule_advisory', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data={'advisory_type': issue_types[1]})
     assert 200 == resp.status_code
-    assert_advisory_data(DEFAULT_ADVISORY_ID)
-    assert 1 == advisory_count()
+    assert_advisory_data(db, DEFAULT_ADVISORY_ID)
+    assert 1 == advisory_count(db)
 
 
 @create_package(name='foo', version='1.2.3-4')
@@ -79,16 +79,16 @@ def test_schedule_advisory_invalid(db, client):
 def test_schedule_multiple_pkgs_advisory(db, client):
     resp = client.post(url_for('tracker.schedule_advisory', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data={'advisory_type': issue_types[1]})
     assert 200 == resp.status_code
-    assert_advisory_data(advisory_get_label(number=1))
-    assert_advisory_data(advisory_get_label(number=2))
-    assert 2 == advisory_count()
+    assert_advisory_data(db, advisory_get_label(number=1))
+    assert_advisory_data(db, advisory_get_label(number=2))
+    assert 2 == advisory_count(db)
 
 
 @logged_in
 def test_cant_schedule_advisory_with_missing_group(db, client):
     resp = client.post(url_for('tracker.schedule_advisory', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data={'advisory_type': issue_types[1]})
     assert NotFound.code == resp.status_code
-    assert 0 == advisory_count()
+    assert 0 == advisory_count(db)
 
 
 @create_package(name='foo', version='1.2.3-4')
@@ -97,7 +97,7 @@ def test_schedule_advisory_needs_login(db, client):
     resp = client.post(url_for('tracker.schedule_advisory', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data={'advisory_type': issue_types[1]})
     assert 200 == resp.status_code
     assert ERROR_LOGIN_REQUIRED in resp.data.decode()
-    assert 0 == advisory_count()
+    assert 0 == advisory_count(db)
 
 
 @create_package(name='foo', version='1.2.3-4')
@@ -106,7 +106,7 @@ def test_schedule_advisory_needs_login(db, client):
 def test_cant_schedule_advisory_as_reporter(db, client):
     resp = client.post(url_for('tracker.schedule_advisory', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data={'advisory_type': issue_types[1]})
     assert Forbidden.code == resp.status_code
-    assert 0 == advisory_count()
+    assert 0 == advisory_count(db)
 
 
 @create_package(name='foo', version='1.2.3-4')
@@ -116,7 +116,7 @@ def test_cant_schedule_advisory_if_not_fixed(db, client):
     resp = client.post(url_for('tracker.schedule_advisory', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data={'advisory_type': issue_types[1]})
     assert 200 == resp.status_code
     assert ERROR_ADVISORY_GROUP_NOT_FIXED in resp.data.decode()
-    assert 0 == advisory_count()
+    assert 0 == advisory_count(db)
 
 
 @create_issue(id='CVE-1111-1111', issue_type=issue_types[1])
@@ -129,8 +129,8 @@ def test_switch_issue_type_changes_multiple_issues_advisory_to_single(db, client
     data = default_issue_dict(dict(issue_type=issue_types[1]))
     resp = client.post(url_for('tracker.edit_cve', cve='CVE-1111-2222'), follow_redirects=True, data=data)
     assert 200 == resp.status_code
-    assert_advisory_data(DEFAULT_ADVISORY_ID, advisory_type=issue_types[1])
-    assert 1 == advisory_count()
+    assert_advisory_data(db, DEFAULT_ADVISORY_ID, advisory_type=issue_types[1])
+    assert 1 == advisory_count(db)
 
 
 @create_issue(id='CVE-1111-1111', issue_type=issue_types[1])
@@ -143,8 +143,8 @@ def test_switch_issue_type_changes_single_issue_advisory_to_multiple(db, client)
     data = default_issue_dict(dict(issue_type=issue_types[2]))
     resp = client.post(url_for('tracker.edit_cve', cve='CVE-1111-2222'), follow_redirects=True, data=data)
     assert 200 == resp.status_code
-    assert_advisory_data(DEFAULT_ADVISORY_ID, advisory_type='multiple issues')
-    assert 1 == advisory_count()
+    assert_advisory_data(db, DEFAULT_ADVISORY_ID, advisory_type='multiple issues')
+    assert 1 == advisory_count(db)
 
 
 @create_issue(id='CVE-1111-1111', issue_type=issue_types[2])
@@ -162,9 +162,9 @@ def test_switch_issue_type_changes_multi_package_advisory_to_multiple(db, client
     ))
     resp = client.post(url_for('tracker.edit_group', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data=data)
     assert 200 == resp.status_code
-    assert_advisory_data(advisory_get_label(number=1), advisory_type='multiple issues')
-    assert_advisory_data(advisory_get_label(number=2), advisory_type='multiple issues')
-    assert 2 == advisory_count()
+    assert_advisory_data(db, advisory_get_label(number=1), advisory_type='multiple issues')
+    assert_advisory_data(db, advisory_get_label(number=2), advisory_type='multiple issues')
+    assert 2 == advisory_count(db)
 
 
 @create_issue(id='CVE-1111-1111', issue_type=issue_types[2])
@@ -182,9 +182,9 @@ def test_switch_issue_type_changes_multi_package_advisory_to_single_type(db, cli
     ))
     resp = client.post(url_for('tracker.edit_group', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data=data)
     assert 200 == resp.status_code
-    assert_advisory_data(advisory_get_label(number=1), advisory_type=issue_types[2])
-    assert_advisory_data(advisory_get_label(number=2), advisory_type=issue_types[2])
-    assert 2 == advisory_count()
+    assert_advisory_data(db, advisory_get_label(number=1), advisory_type=issue_types[2])
+    assert_advisory_data(db, advisory_get_label(number=2), advisory_type=issue_types[2])
+    assert 2 == advisory_count(db)
 
 
 @create_package(name='foo', version='1.2.3-4')
@@ -195,8 +195,8 @@ def test_cant_schedule_already_existing_advisory(db, client):
     resp = client.post(url_for('tracker.schedule_advisory', avg=DEFAULT_GROUP_NAME), follow_redirects=True, data={'advisory_type': issue_types[1]})
     assert 200 == resp.status_code
     assert ERROR_ADVISORY_ALREADY_EXISTS in resp.data.decode()
-    assert None is get_advisory(advisory_get_label(number=2))
-    assert 1 == advisory_count()
+    assert None is get_advisory(db, advisory_get_label(number=2))
+    assert 1 == advisory_count(db)
 
 
 @create_package(name='foo', version='1.2.3-4')
@@ -210,8 +210,8 @@ def test_edit_advisory(db, client):
                        data=default_advisory_dict({'workaround': workaround, 'impact': impact}))
     assert 200 == resp.status_code
     assert 'text/html; charset=utf-8' == resp.content_type
-    assert_advisory_data(DEFAULT_ADVISORY_ID, workaround=workaround, impact=impact)
-    assert 1 == advisory_count()
+    assert_advisory_data(db, DEFAULT_ADVISORY_ID, workaround=workaround, impact=impact)
+    assert 1 == advisory_count(db)
 
 
 @logged_in
@@ -230,7 +230,7 @@ def test_warn_if_advisory_already_published(db, client):
     resp = client.get(url_for('tracker.edit_advisory', advisory_id=DEFAULT_ADVISORY_ID), follow_redirects=True)
     assert 200 == resp.status_code
     assert WARNING_ADVISORY_ALREADY_PUBLISHED in resp.data.decode()
-    assert 1 == advisory_count()
+    assert 1 == advisory_count(db)
 
 
 @create_package(name='foo', version='1.2.3-4')
@@ -243,8 +243,8 @@ def test_reporter_cant_edit_advisory(db, client):
     resp = client.post(url_for('tracker.edit_advisory', advisory_id=DEFAULT_ADVISORY_ID), follow_redirects=True,
                        data={'workaround': workaround, 'impact': impact})
     assert Forbidden.code == resp.status_code
-    assert_advisory_data(DEFAULT_ADVISORY_ID, workaround='yay', impact='meh')
-    assert 1 == advisory_count()
+    assert_advisory_data(db, DEFAULT_ADVISORY_ID, workaround='yay', impact='meh')
+    assert 1 == advisory_count(db)
 
 
 def test_advisory_get_impact_from_text(db, client):
@@ -665,14 +665,14 @@ def test_advisory_published_content_not_over_escaped(db, client, patch_get):
 @create_advisory(id=DEFAULT_ADVISORY_ID, group_package_id=DEFAULT_GROUP_ID, advisory_type=issue_types[1], impact='', workaround='')
 @logged_in
 def test_edit_advisory_non_relational_field_updates_changed_date(db, client):
-    advisory_changed_old = Advisory.query.get(DEFAULT_ADVISORY_ID).changed
+    advisory_changed_old = db.session.get(Advisory, DEFAULT_ADVISORY_ID).changed
 
     data = default_advisory_dict(dict(impact='everything beyond repair', workaround='set computer on fire'))
     resp = client.post(url_for('tracker.edit_advisory', advisory_id=DEFAULT_ADVISORY_ID), follow_redirects=True, data=data)
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_ADVISORY_ID}' in resp.data.decode()
 
-    advisory = Advisory.query.get(DEFAULT_ADVISORY_ID)
+    advisory = db.session.get(Advisory, DEFAULT_ADVISORY_ID)
     assert advisory.changed > advisory_changed_old
 
 
@@ -681,12 +681,12 @@ def test_edit_advisory_non_relational_field_updates_changed_date(db, client):
 @create_advisory(id=DEFAULT_ADVISORY_ID, group_package_id=DEFAULT_GROUP_ID, advisory_type=issue_types[1], impact='everything beyond repair', workaround='set computer on fire')
 @logged_in
 def test_edit_advisory_does_nothing_when_data_is_same(db, client):
-    advisory_changed_old = Advisory.query.get(DEFAULT_ADVISORY_ID).changed
+    advisory_changed_old = db.session.get(Advisory, DEFAULT_ADVISORY_ID).changed
 
     data = default_advisory_dict(dict(impact='everything beyond repair', workaround='set computer on fire'))
     resp = client.post(url_for('tracker.edit_advisory', advisory_id=DEFAULT_ADVISORY_ID), follow_redirects=True, data=data)
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_ADVISORY_ID}' not in resp.data.decode()
 
-    advisory = Advisory.query.get(DEFAULT_ADVISORY_ID)
+    advisory = db.session.get(Advisory, DEFAULT_ADVISORY_ID)
     assert advisory.changed == advisory_changed_old

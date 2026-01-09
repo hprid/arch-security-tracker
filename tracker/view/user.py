@@ -3,6 +3,7 @@ from flask import redirect
 from flask import render_template
 from flask_login import current_user
 from flask_login import login_required
+from sqlalchemy import select
 from sqlalchemy_continuum import version_class
 from sqlalchemy_continuum import versioning_manager
 
@@ -52,14 +53,17 @@ def show_user_log(username, page=1):
     VersionClassGroup = version_class(CVEGroup)
     VersionClassAdvisory = version_class(Advisory)
 
-    pagination = (db.session.query(Transaction, VersionClassCVE, VersionClassGroup, VersionClassAdvisory)
-                  .outerjoin(VersionClassCVE, Transaction.id == VersionClassCVE.transaction_id)
-                  .outerjoin(VersionClassGroup, Transaction.id == VersionClassGroup.transaction_id)
-                  .outerjoin(VersionClassAdvisory, Transaction.id == VersionClassAdvisory.transaction_id)
-                  .join(User)
-                  .filter(User.name == username)
-                  .order_by(Transaction.issued_at.desc())
-                  ).paginate(page, MAX_ENTRIES_PER_PAGE, True)
+    log_stmt = (select(Transaction, VersionClassCVE, VersionClassGroup, VersionClassAdvisory)
+            .outerjoin(VersionClassCVE, Transaction.id == VersionClassCVE.transaction_id)
+            .outerjoin(VersionClassGroup, Transaction.id == VersionClassGroup.transaction_id)
+            .outerjoin(VersionClassAdvisory, Transaction.id == VersionClassAdvisory.transaction_id)
+            .join(User)
+            .where(User.name == username)
+            .order_by(Transaction.issued_at.desc()))
+    pagination = db.paginate(log_stmt,
+                             page=page,
+                             per_page=MAX_ENTRIES_PER_PAGE,
+                             error_out=True)
 
     return render_template('log/log.html',
                            title=f'User {username} - log',

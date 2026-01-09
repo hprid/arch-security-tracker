@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from authlib.integrations.base_client.errors import AuthlibBaseError
 from flask_login import current_user
+from sqlalchemy import select
 from werkzeug.exceptions import BadRequest
 from werkzeug.exceptions import Forbidden
 
@@ -69,7 +70,7 @@ class MockedIdp(object):
 @patch("tracker.oauth.idp", MockedIdp(email=UPDATEDEMAIL), create=True)
 @create_user(email=DEFAULTEMAIL, idp_id=TESTINGSUB)
 def test_successful_authentication_and_role_email_update(app, db):
-    initial_user = User.query.all()[0]
+    initial_user = db.session.execute(select(User)).scalars().all()[0]
     assert initial_user.email != UPDATEDEMAIL
     assert initial_user.role != UserRole.administrator
 
@@ -77,7 +78,7 @@ def test_successful_authentication_and_role_email_update(app, db):
         result = sso_auth()
         assert 302 == result.status_code
 
-        assert len(User.query.all()) == 1
+        assert len(db.session.execute(select(User)).scalars().all()) == 1
         assert current_user.is_authenticated
         assert current_user.email == UPDATEDEMAIL
         assert current_user.role == UserRole.administrator
@@ -138,7 +139,7 @@ def test_verified_email_requirement(app, db):
         assert LOGIN_ERROR_EMAIL_ADDRESS_NOT_VERIFIED in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 
 @patch('tracker.oauth.idp', MockedIdp(groups=["foobar"]), create=True)
@@ -149,7 +150,7 @@ def test_permission_denied_lack_of_group(app, db):
         assert LOGIN_ERROR_PERMISSION_DENIED in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 @patch('tracker.oauth.idp', MockedIdp(has_userinfo=False), create=True)
 def test_missing_userinfo_from_token(app, db):
@@ -159,7 +160,7 @@ def test_missing_userinfo_from_token(app, db):
         assert LOGIN_ERROR_MISSING_USERINFO_FROM_TOKEN in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 @patch('tracker.oauth.idp', MockedIdp(sub=None), create=True)
 def test_missing_sub_from_token(app, db):
@@ -169,7 +170,7 @@ def test_missing_sub_from_token(app, db):
         assert LOGIN_ERROR_MISSING_USER_SUB_FROM_TOKEN in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 
 @patch('tracker.oauth.idp', MockedIdp(email=None), create=True)
@@ -180,7 +181,7 @@ def test_missing_email_from_token(app, db):
         assert LOGIN_ERROR_MISSING_EMAIL_FROM_TOKEN in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 
 @patch('tracker.oauth.idp', MockedIdp(username=None), create=True)
@@ -191,7 +192,7 @@ def test_missing_username_from_token(app, db):
         assert LOGIN_ERROR_MISSING_USERNAME_FROM_TOKEN in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 
 @patch('tracker.oauth.idp', MockedIdp(groups=None), create=True)
@@ -202,7 +203,7 @@ def test_missing_group_from_token(app, db):
         assert LOGIN_ERROR_MISSING_GROUPS_FROM_TOKEN in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 
 @patch('tracker.oauth.idp', MockedIdp(throws=AuthlibBaseError(error="foo", description="foo bar error")), create=True)
@@ -213,7 +214,7 @@ def test_token_authorization_fails(app, db):
         assert "foo bar error" in result.data.decode()
 
         assert not current_user.is_authenticated
-        assert not User.query.all()
+        assert not db.session.execute(select(User)).scalars().all()
 
 
 def test_get_user_role_from_idp_groups_no_match():

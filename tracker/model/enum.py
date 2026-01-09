@@ -1,6 +1,7 @@
 from enum import Enum
 
 from pyalpm import vercmp
+from sqlalchemy import select
 from sqlalchemy.types import Enum as SQLAlchemyEnum
 from sqlalchemy.types import SchemaType
 from sqlalchemy.types import TypeDecorator
@@ -12,6 +13,8 @@ from .package import sort_packages
 
 
 class EnumType(SchemaType, TypeDecorator):
+    cache_ok = True
+
     def __init__(self, enum, name):
         self.enum = enum
         self.name = name
@@ -156,8 +159,11 @@ def affected_to_status(affected, pkgname, fixed_version):
         return Status.not_affected
     if Affected.unknown == affected:
         return Status.unknown
-    versions = db.session.query(Package).filter_by(name=pkgname) \
-        .group_by(Package.name, Package.version).all()
+    versions = db.session.scalars(
+        select(Package)
+        .filter_by(name=pkgname)
+        .group_by(Package.name, Package.version)
+    ).all()
     versions = sort_packages(versions)
     # unknown if no version was found
     if not versions:

@@ -8,6 +8,7 @@ from flask import redirect
 from flask import render_template
 from pytz import UTC
 from sqlalchemy import and_
+from sqlalchemy import select
 
 from config import TRACKER_FEED_ADVISORY_ENTRIES
 from config import TRACKER_ISSUE_URL
@@ -36,11 +37,13 @@ ERROR_ADVISORY_GROUP_NOT_FIXED = 'AVG is not fixed yet.'
 ERROR_ADVISORY_ALREADY_EXISTS = 'Advisory already exists.'
 
 def get_advisory_data():
-    entries = (db.session.query(Advisory, CVEGroup, CVEGroupPackage)
-               .join(CVEGroupPackage, Advisory.group_package)
-               .join(CVEGroup, CVEGroupPackage.group)
-               .group_by(CVEGroupPackage.id)
-               .order_by(Advisory.created.desc())).all()
+    entries = db.session.execute(
+        select(Advisory, CVEGroup, CVEGroupPackage)
+        .join(CVEGroupPackage, Advisory.group_package)
+        .join(CVEGroup, CVEGroupPackage.group)
+        .group_by(CVEGroupPackage.id)
+        .order_by(Advisory.created.desc())
+    ).all()
     entries = [{'advisory': advisory, 'group': group, 'package': package} for advisory, group, package in entries]
 
     scheduled = list(filter(lambda item: item['advisory'].publication == Publication.scheduled, entries))
@@ -145,13 +148,14 @@ def schedule_advisory(avg):
         flash('Form validation failed', 'error')
         return redirect('/{}'.format(avg))
 
-    entries = (db.session.query(CVEGroup, CVE, CVEGroupPackage, Advisory)
-               .filter(CVEGroup.id == avg_id)
-               .join(CVEGroupEntry, CVEGroup.issues)
-               .join(CVE, CVEGroupEntry.cve)
-               .join(CVEGroupPackage, CVEGroup.packages)
-               .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id))
-               ).all()
+    entries = db.session.execute(
+        select(CVEGroup, CVE, CVEGroupPackage, Advisory)
+        .where(CVEGroup.id == avg_id)
+        .join(CVEGroupEntry, CVEGroup.issues)
+        .join(CVE, CVEGroupEntry.cve)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .outerjoin(Advisory, and_(Advisory.group_package_id == CVEGroupPackage.id))
+    ).all()
     if not entries:
         return not_found()
 
@@ -172,7 +176,8 @@ def schedule_advisory(avg):
 
     last_advisory_date = advisory_get_date_label()
     last_advisory_num = 0
-    last_advisory = (db.session.query(Advisory).order_by(Advisory.created.desc()).limit(1)).first()
+    last_advisory = db.session.scalar(
+        select(Advisory).order_by(Advisory.created.desc()).limit(1))
     if last_advisory:
         m = match(advisory_regex, last_advisory.id)
         if last_advisory_date == m.group(2):
@@ -196,9 +201,9 @@ def schedule_advisory(avg):
 @tracker.route('/<regex("{}"):asa>/publish'.format(advisory_regex[1:-1]), methods=['PUT', 'POST', 'GET'])
 @security_team_required
 def publish_advisory(asa):
-    advisory = (db.session.query(Advisory)
-                .filter(Advisory.id == asa)
-                ).first()
+    advisory = db.session.execute(
+        select(Advisory).where(Advisory.id == asa)
+    ).scalar_one_or_none()
     if not advisory:
         return not_found()
 

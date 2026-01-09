@@ -2,6 +2,7 @@ from collections import OrderedDict
 from collections import defaultdict
 
 from flask import render_template
+from sqlalchemy import select
 from werkzeug.exceptions import ImATeapot
 
 from tracker import db
@@ -22,9 +23,11 @@ from tracker.util import json_response
 
 def get_stats_data():
     # CVEs
-    entries = (db.session.query(CVE, CVEGroupEntry, CVEGroup)
-               .outerjoin(CVEGroupEntry, CVE.id == CVEGroupEntry.cve_id)
-               .outerjoin(CVEGroup, CVEGroupEntry.group)).all()
+    entries = db.session.execute(
+        select(CVE, CVEGroupEntry, CVEGroup)
+        .outerjoin(CVEGroupEntry, CVE.id == CVEGroupEntry.cve_id)
+        .outerjoin(CVEGroup, CVEGroupEntry.group)
+    ).all()
 
     issues = set()
     issue_groups = defaultdict(set)
@@ -104,7 +107,7 @@ def get_stats_data():
     data_issues['total'] = len(issues)
 
     # groups
-    groups = CVEGroup.query.all()
+    groups = db.session.scalars(select(CVEGroup)).all()
     data_groups = OrderedDict()
     data_groups['severity'] = OrderedDict()
     data_groups['severity']['vulnerable'] = OrderedDict()
@@ -131,8 +134,10 @@ def get_stats_data():
                                     filter(lambda group: group.bug_ticket, groups)]))
 
     # packages
-    entries = (db.session.query(CVEGroupPackage, CVEGroup)
-               .join(CVEGroup, CVEGroupPackage.group)).all()
+    entries = db.session.execute(
+        select(CVEGroupPackage, CVEGroup)
+        .join(CVEGroup, CVEGroupPackage.group)
+    ).all()
 
     packages = set()
     package_groups = defaultdict(set)
@@ -173,9 +178,11 @@ def get_stats_data():
             data_packages['severity']['fixed']['total'] += 1
 
     # advisory
-    entries = (db.session.query(Advisory, CVEGroupPackage, CVEGroup)
-               .join(CVEGroupPackage, Advisory.group_package)
-               .join(CVEGroup, CVEGroupPackage.group)).all()
+    entries = db.session.execute(
+        select(Advisory, CVEGroupPackage, CVEGroup)
+        .join(CVEGroupPackage, Advisory.group_package)
+        .join(CVEGroup, CVEGroupPackage.group)
+    ).all()
 
     data_advisories = OrderedDict()
     data_advisories['severity'] = OrderedDict()
@@ -195,7 +202,7 @@ def get_stats_data():
     data_advisories['total'] = len(entries)
 
     # users
-    users = User.query.filter_by(active=True).all()
+    users = db.session.scalars(select(User).where(User.active == True)).all()
     data_users = OrderedDict()
     data_users['team'] = len(list(filter(lambda user: user.role.is_security_team, users)))
     data_users['reporter'] = len(list(filter(lambda user: UserRole.reporter == user.role, users)))

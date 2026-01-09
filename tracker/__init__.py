@@ -10,6 +10,7 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_talisman import Talisman
 from sqlalchemy import event
 from sqlalchemy import orm
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.sql.expression import ClauseElement
 from sqlalchemy_continuum import make_versioned
@@ -54,7 +55,9 @@ class RegexConverter(BaseConverter):
 
 
 def db_get(self, model, defaults=None, **kwargs):
-    return self.session.query(model).filter_by(**kwargs).first()
+    return self.session.scalars(
+        select(model).filter_by(**kwargs).limit(1)
+    ).first()
 
 
 def db_create(self, model, defaults=None, **kwargs):

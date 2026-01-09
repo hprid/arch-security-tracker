@@ -6,6 +6,7 @@ from flask import flash
 from flask import redirect
 from flask import render_template
 from sqlalchemy import func
+from sqlalchemy import select
 from sqlalchemy.orm import contains_eager
 from sqlalchemy_continuum import version_class
 from sqlalchemy_continuum import versioning_manager
@@ -93,10 +94,14 @@ def edit_advisory(advisory_id):
 
             Transaction = versioning_manager.transaction_cls
             VersionClassAdvisory = version_class(Advisory)
-            version = (db.session.query(Transaction, VersionClassAdvisory)
-                       .outerjoin(VersionClassAdvisory, Transaction.id == VersionClassAdvisory.transaction_id)
-                       .filter(VersionClassAdvisory.id == advisory.id)
-                       .order_by(Transaction.issued_at.desc())).first()[1]
+            result = db.session.execute(
+                select(Transaction, VersionClassAdvisory)
+                .outerjoin(VersionClassAdvisory, Transaction.id == VersionClassAdvisory.transaction_id)
+                .where(VersionClassAdvisory.id == advisory.id)
+                .order_by(Transaction.issued_at.desc())
+                .limit(1)
+            ).one_or_none()
+            version = result[1] if result else None
             advisory_new.transaction = version.transaction
             advisory_new.operation_type = version.operation_type
             advisory_new.previous = advisory
@@ -129,12 +134,14 @@ def edit_advisory(advisory_id):
 @tracker.route('/<regex("{}"):cve>/edit'.format(cve_id_regex[1:-1]), methods=['GET', 'POST'])
 @reporter_required
 def edit_cve(cve):
-    entries = (db.session.query(CVE, CVEGroup, Advisory)
-               .filter(CVE.id == cve)
-               .outerjoin(CVEGroupEntry, CVEGroupEntry.cve_id == CVE.id)
-               .outerjoin(CVEGroup, CVEGroupEntry.group)
-               .outerjoin(CVEGroupPackage, CVEGroup.packages)
-               .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)).all()
+    entries = db.session.execute(
+        select(CVE, CVEGroup, Advisory)
+        .where(CVE.id == cve)
+        .outerjoin(CVEGroupEntry, CVEGroupEntry.cve_id == CVE.id)
+        .outerjoin(CVEGroup, CVEGroupEntry.group)
+        .outerjoin(CVEGroupPackage, CVEGroup.packages)
+        .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
+    ).all()
     if not entries:
         return not_found()
 
@@ -192,10 +199,14 @@ def edit_cve(cve):
 
             Transaction = versioning_manager.transaction_cls
             VersionClassCVE = version_class(CVE)
-            version = (db.session.query(Transaction, VersionClassCVE)
-                       .outerjoin(VersionClassCVE, Transaction.id == VersionClassCVE.transaction_id)
-                       .filter(VersionClassCVE.id == cve.id)
-                       .order_by(Transaction.issued_at.desc())).first()[1]
+            result = db.session.execute(
+                select(Transaction, VersionClassCVE)
+                .outerjoin(VersionClassCVE, Transaction.id == VersionClassCVE.transaction_id)
+                .where(VersionClassCVE.id == cve.id)
+                .order_by(Transaction.issued_at.desc())
+                .limit(1)
+            ).one_or_none()
+            version = result[1] if result else None
             issue.transaction = version.transaction
             issue.operation_type = version.operation_type
             issue.previous = cve
@@ -222,13 +233,13 @@ def edit_cve(cve):
     if severity_changed or issue_type_changed:
         # update cached group severity for all goups containing this issue
         group_ids = [group.id for group in groups]
-        issues = (db.session.query(CVEGroup, CVE)
-                  .join(CVEGroupEntry, CVEGroup.issues)
-                  .join(CVE, CVEGroupEntry.cve)
-                  .group_by(CVEGroup.id).group_by(CVE.id))
+        group_stmt = (select(CVEGroup, CVE)
+                .join(CVEGroupEntry, CVEGroup.issues)
+                .join(CVE, CVEGroupEntry.cve)
+                .group_by(CVEGroup.id, CVE.id))
         if group_ids:
-            issues = issues.filter(CVEGroup.id.in_(group_ids))
-        issues = (issues).all()
+            group_stmt = group_stmt.where(CVEGroup.id.in_(group_ids))
+        issues = db.session.execute(group_stmt).all()
 
         if severity_changed:
             group_severity = defaultdict(list)
@@ -263,16 +274,18 @@ def edit_cve(cve):
 @reporter_required
 def edit_group(avg):
     group_id = avg.replace('AVG-', '')
-    group_data = (db.session.query(CVEGroup, CVE, func.group_concat(CVEGroupPackage.pkgname, ' '), Advisory)
-                  .filter(CVEGroup.id == group_id)
-                  .join(CVEGroupEntry, CVEGroup.issues)
-                  .join(CVE, CVEGroupEntry.cve)
-                  .join(CVEGroupPackage, CVEGroup.packages)
-                  .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
-                  .group_by(CVEGroup.id).group_by(CVE.id).group_by(CVEGroupPackage.pkgname)
-                  .order_by(CVE.id)
-                  .options(contains_eager(CVEGroup.issues),
-                           contains_eager(CVEGroup.packages))).all()
+    group_data = db.session.execute(
+        select(CVEGroup, CVE, func.group_concat(CVEGroupPackage.pkgname, ' '), Advisory)
+        .where(CVEGroup.id == group_id)
+        .join(CVEGroupEntry, CVEGroup.issues)
+        .join(CVE, CVEGroupEntry.cve)
+        .join(CVEGroupPackage, CVEGroup.packages)
+        .outerjoin(Advisory, Advisory.group_package_id == CVEGroupPackage.id)
+        .group_by(CVEGroup.id).group_by(CVE.id).group_by(CVEGroupPackage.pkgname)
+        .order_by(CVE.id)
+        .options(contains_eager(CVEGroup.issues),
+                 contains_eager(CVEGroup.packages))
+    ).unique().all()
     if not group_data:
         return not_found()
 
@@ -349,10 +362,14 @@ def edit_group(avg):
 
             Transaction = versioning_manager.transaction_cls
             VersionClassCVEGroup = version_class(CVEGroup)
-            version = (db.session.query(Transaction, VersionClassCVEGroup)
-                       .outerjoin(VersionClassCVEGroup, Transaction.id == VersionClassCVEGroup.transaction_id)
-                       .filter(VersionClassCVEGroup.id == group.id)
-                       .order_by(Transaction.issued_at.desc())).first()[1]
+            result = db.session.execute(
+                select(Transaction, VersionClassCVEGroup)
+                .outerjoin(VersionClassCVEGroup, Transaction.id == VersionClassCVEGroup.transaction_id)
+                .where(VersionClassCVEGroup.id == group.id)
+                .order_by(Transaction.issued_at.desc())
+                .limit(1)
+            ).one_or_none()
+            version = result[1] if result else None
             group_new.transaction = version.transaction
             group_new.operation_type = version.operation_type
             group_new.previous = group

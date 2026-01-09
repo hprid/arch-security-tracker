@@ -1,6 +1,7 @@
 from re import match
 from re import search
 
+from sqlalchemy import select
 from wtforms.validators import URL as URLValidator
 from wtforms.validators import ValidationError
 
@@ -44,7 +45,9 @@ class ValidPackageName(object):
     def __call__(self, form, field):
         if not match(pkgname_regex, field.data):
             self.fail(field.data)
-        versions = Package.query.filter(name=field.data).first()
+        versions = db.session.scalars(
+            select(Package).where(Package.name == field.data)
+        ).one_or_none()
         if not versions:
             raise ValidationError(self.message)
 
@@ -61,9 +64,11 @@ class ValidPackageNames(object):
         for pkgname in pkgnames:
             if not match(pkgname_regex, pkgname):
                 self.fail(pkgname)
-        db_packages = db.session.query(Package) \
-            .filter(Package.name.in_(pkgnames)) \
-            .group_by(Package.name).all()
+        db_packages = db.session.scalars(
+            select(Package)
+            .where(Package.name.in_(pkgnames))
+            .group_by(Package.name)
+        ).all()
         db_packages = set([pkg.name for pkg in db_packages])
         diff = [pkg for pkg in pkgnames if pkg not in db_packages]
         if hasattr(form, 'packages'):
@@ -81,9 +86,11 @@ class SamePackageBase(object):
 
     def __call__(self, form, field):
         pkgnames = set(multiline_to_list(field.data))
-        pkgbases = db.session.query(Package) \
-            .filter(Package.name.in_(pkgnames)) \
-            .group_by(Package.base).all()
+        pkgbases = db.session.scalars(
+            select(Package)
+            .where(Package.name.in_(pkgnames))
+            .group_by(Package.base)
+        ).all()
         pkgbases = [pkg.base for pkg in pkgbases]
         if len(pkgbases) > 1:
             self.fail(', '.join(pkgbases))

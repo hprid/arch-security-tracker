@@ -5,6 +5,8 @@ from os import urandom
 from flask_login import current_user
 from flask_login import login_required
 from scrypt import hash as shash
+from sqlalchemy import func
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from config import SSO_ADMINISTRATOR_GROUP
@@ -36,7 +38,9 @@ def load_user(session_token):
     if not session_token:
         return Guest()
 
-    user = User.query.filter_by(token=session_token).first()
+    user = db.session.scalars(
+        select(User).filter_by(token=session_token)
+    ).one_or_none()
     if not user:
         return Guest()
     user.is_authenticated = True
@@ -140,7 +144,8 @@ def user_generate_new_token(callback, max_tries=32):
     while failed < max_tries:
         try:
             token = random_string(User.TOKEN_LENGTH)
-            token_owners = User.query.filter_by(token=token).count()
+            token_owners = db.session.scalar(
+                select(func.count()).select_from(User).filter_by(token=token))
             if 0 != token_owners:
                 failed += 1
                 continue

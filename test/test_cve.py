@@ -50,7 +50,7 @@ def set_and_assert_cve_data(db, client, cve_id, route):
                                  changed=str(datetime.utcfromtimestamp(0))))
     assert 200 == resp.status_code
 
-    cve = CVE.query.get(cve_id)
+    cve = db.session.get(CVE, cve_id)
     assert cve_id == cve.id
     assert issue_type == cve.issue_type
     assert remote == cve.remote
@@ -69,7 +69,7 @@ def test_add_cve(db, client):
 def test_reporter_can_add(db, client):
     resp = client.post(url_for('tracker.add_cve'), follow_redirects=True, data=default_issue_dict())
     assert 200 == resp.status_code
-    cve = CVE.query.get(DEFAULT_ISSUE_ID)
+    cve = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert DEFAULT_ISSUE_ID == cve.id
 
 
@@ -164,7 +164,7 @@ def test_reporter_can_edit(db, client):
     data.update(dict(description=description))
     resp = client.post(url_for('tracker.edit_cve', cve=DEFAULT_ISSUE_ID), follow_redirects=True, data=data)
     assert 200 == resp.status_code
-    cve = CVE.query.get(DEFAULT_ISSUE_ID)
+    cve = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert description == cve.description
 
 
@@ -186,7 +186,7 @@ def test_reporter_can_delete(db, client):
     resp = client.post(url_for('tracker.delete_issue', issue=DEFAULT_ISSUE_ID), follow_redirects=True,
                        data=dict(confirm=True))
     assert 200 == resp.status_code
-    cve = CVE.query.get(DEFAULT_ISSUE_ID)
+    cve = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert cve is None
 
 
@@ -204,7 +204,7 @@ def test_abort_delete(db, client):
     resp = client.post(url_for('tracker.delete_issue', issue=DEFAULT_ISSUE_ID), follow_redirects=True,
                        data=dict(abort=True))
     assert 200 == resp.status_code
-    cve = CVE.query.get(DEFAULT_ISSUE_ID)
+    cve = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert DEFAULT_ISSUE_ID == cve.id
 
 
@@ -316,7 +316,7 @@ def test_add_cve_overwrites_existing_but_empty_cve(db, client):
     assert CVE_MERGED.format(DEFAULT_ISSUE_ID) in resp.data.decode()
     assert CVE_MERGED_PARTIALLY.format(DEFAULT_ISSUE_ID, '') not in resp.data.decode()
 
-    cve = CVE.query.get(DEFAULT_ISSUE_ID)
+    cve = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert DEFAULT_ISSUE_ID == cve.id
     assert issue_type == cve.issue_type
     assert severity == cve.severity
@@ -349,7 +349,7 @@ def test_add_cve_does_not_overwrite_existing_cve(db, client):
                        form.notes.label.text]
     assert CVE_MERGED_PARTIALLY.format(DEFAULT_ISSUE_ID, ', '.join(unmerged_fields)) in resp.data.decode()
 
-    cve = CVE.query.get(DEFAULT_ISSUE_ID)
+    cve = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert DEFAULT_ISSUE_ID == cve.id
     assert issue_types[3] == cve.issue_type
     assert Severity.low == cve.severity
@@ -384,14 +384,14 @@ def test_show_issue_urlize_notes(db, client):
 @create_issue
 @logged_in
 def test_edit_issue_non_relational_field_updates_changed_date(db, client):
-    issue_changed_old = CVE.query.get(DEFAULT_ISSUE_ID).changed
+    issue_changed_old = db.session.get(CVE, DEFAULT_ISSUE_ID).changed
 
     resp = client.post(url_for('tracker.edit_cve', cve=DEFAULT_ISSUE_ID), follow_redirects=True,
                        data=default_issue_dict(dict(description='changed')))
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_ISSUE_ID}' in resp.data.decode()
 
-    issue = CVE.query.get(DEFAULT_ISSUE_ID)
+    issue = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert issue.changed > issue_changed_old
 
 
@@ -399,28 +399,28 @@ def test_edit_issue_non_relational_field_updates_changed_date(db, client):
 @create_group(id=DEFAULT_GROUP_ID, packages=['foo'], affected='1.2.3-3', issues=[DEFAULT_ISSUE_ID])
 @logged_in
 def test_edit_issue_changed_severity_updates_changed_date(db, client):
-    issue_changed_old = CVE.query.get(DEFAULT_ISSUE_ID).changed
+    issue_changed_old = db.session.get(CVE, DEFAULT_ISSUE_ID).changed
 
     resp = client.post(url_for('tracker.edit_cve', cve=DEFAULT_ISSUE_ID), follow_redirects=True,
                        data=default_issue_dict(dict(issue_type=issue_types[1])))
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_ISSUE_ID}' in resp.data.decode()
 
-    issue = CVE.query.get(DEFAULT_ISSUE_ID)
+    issue = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert issue.changed > issue_changed_old
 
 
 @create_issue
 @logged_in
 def test_edit_issue_does_nothing_when_data_is_same(db, client):
-    issue_changed_old = CVE.query.get(DEFAULT_ISSUE_ID).changed
+    issue_changed_old = db.session.get(CVE, DEFAULT_ISSUE_ID).changed
 
     resp = client.post(url_for('tracker.edit_cve', cve=DEFAULT_ISSUE_ID), follow_redirects=True,
                        data=default_issue_dict())
     assert 200 == resp.status_code
     assert f'Edited {DEFAULT_ISSUE_ID}' not in resp.data.decode()
 
-    issue = CVE.query.get(DEFAULT_ISSUE_ID)
+    issue = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert issue.changed == issue_changed_old
 
 
@@ -439,7 +439,7 @@ def test_edit_issue_as_reporter_with_referenced_advisory_fails(db, client):
     assert f'Edited {DEFAULT_ISSUE_ID}' not in data
     assert ERROR_ISSUE_REFERENCED_BY_ADVISORY.format(DEFAULT_ISSUE_ID) in data
 
-    issue = CVE.query.get(DEFAULT_ISSUE_ID)
+    issue = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert 'changed' not in issue.description
 
 
@@ -456,7 +456,7 @@ def test_edit_issue_as_security_team_with_referenced_advisory(db, client):
     data = resp.data.decode()
     assert f'Edited {DEFAULT_ISSUE_ID}' in data
 
-    issue = CVE.query.get(DEFAULT_ISSUE_ID)
+    issue = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert 'changed' == issue.description
 
 
@@ -476,7 +476,7 @@ def test_merge_issue_as_reporter_with_referenced_advisory_fails(db, client):
     assert CVE_MERGED_PARTIALLY.format(DEFAULT_ISSUE_ID, '') not in data
     assert ERROR_ISSUE_REFERENCED_BY_ADVISORY.format(DEFAULT_ISSUE_ID) in data
 
-    issue = CVE.query.get(DEFAULT_ISSUE_ID)
+    issue = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert 'changed' not in issue.description
 
 
@@ -494,5 +494,5 @@ def test_merge_issue_as_security_team_with_referenced_advisory(db, client):
     assert CVE_MERGED.format(DEFAULT_ISSUE_ID) in data
     assert CVE_MERGED_PARTIALLY.format(DEFAULT_ISSUE_ID, '') not in data
 
-    issue = CVE.query.get(DEFAULT_ISSUE_ID)
+    issue = db.session.get(CVE, DEFAULT_ISSUE_ID)
     assert 'changed' == issue.description

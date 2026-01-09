@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from flask import render_template
 from markupsafe import escape as html_escape
 from requests import get
+from sqlalchemy import select
 
 from config import TRACKER_ADVISORY_URL
 from config import TRACKER_BUGTRACKER_URL
@@ -32,14 +33,15 @@ from tracker.util import multiline_to_list
 
 
 def generate_advisory(advisory_id, with_subject=True, raw=True):
-    entries = (db.session.query(Advisory, CVEGroup, CVEGroupPackage, CVE)
-               .filter(Advisory.id == advisory_id)
-               .join(CVEGroupPackage, Advisory.group_package)
-               .join(CVEGroup, CVEGroupPackage.group)
-               .join(CVEGroupEntry, CVEGroup.issues)
-               .join(CVE, CVEGroupEntry.cve)
-               .order_by(CVE.id)
-               ).all()
+    entries = db.session.execute(
+        select(Advisory, CVEGroup, CVEGroupPackage, CVE)
+        .where(Advisory.id == advisory_id)
+        .join(CVEGroupPackage, Advisory.group_package)
+        .join(CVEGroup, CVEGroupPackage.group)
+        .join(CVEGroupEntry, CVEGroup.issues)
+        .join(CVE, CVEGroupEntry.cve)
+        .order_by(CVE.id)
+    ).all()
     if not entries:
         return None
 
